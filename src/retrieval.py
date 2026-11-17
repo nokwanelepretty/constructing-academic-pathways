@@ -45,7 +45,8 @@ EXAM_TOPIC = re.compile(r"exam|assess|test", re.I)
 CONFLICT_TOPIC = re.compile(r"conflict|contradict|differ|compar|same issue|priority|prevail", re.I)
 
 CONFLICT_FACETS = [
-    ("conflict general policies apply program-specific regulations handbook", 2),
+    ("conflict general policies apply program-specific regulations handbook", 1),
+    ("regulations valid only in combination with the general master policies", 1),
 ]
 EXAM_FACETS = [
     ("written examination duration minutes", 1),
@@ -56,6 +57,17 @@ EXAM_FACETS = [
     ("assessment examination type module", 1),
 ]
 MAX_PAGES_PER_DOCUMENT = 6   # keeps the prompt for the language model manageable
+
+# 3. Evidence quality and size limits (new in Task 9).
+#    A page must contain at least this many of the question's key words,
+#    otherwise it only matched by chance (short pages score high easily).
+MIN_TERM_COVERAGE = 2
+#    Total characters of evidence sent to the model (about 3,000 tokens).
+MAX_EVIDENCE_CHARS = 14000
+IGNORED_WORDS = set(
+    "the and with that this are from what how does can for must have will "
+    "which when where happens please explain compare identify".split()
+)
 
 
 class DocumentRetriever:
@@ -131,6 +143,34 @@ class DocumentRetriever:
                  if re.search(pattern, question, re.I)]
         return (question + " " + " ".join(extra)).strip()
 
+    @staticmethod
+    def _key_words(text):
+        return {w for w in re.findall(r"[a-z]{4,}", text.lower())
+                if w not in IGNORED_WORDS}
+
+    def _covers(self, reference, page_text):
+        """True if the page contains enough of the reference's key words."""
+        page = page_text.lower()
+        hits = sum(1 for w in self._key_words(reference) if w in page)
+        return hits >= MIN_TERM_COVERAGE
+
+    def _fit_budget(self, results):
+        """Keep the best pages from each document, taking turns between
+        documents, until the evidence size limit is reached."""
+        kept = {name: [] for name in results}
+        used = 0
+        longest = max((len(hits) for hits in results.values()), default=0)
+        for position in range(longest):
+            for name, hits in results.items():
+                if position >= len(hits):
+                    continue
+                size = len(hits[position]["text"])
+                if used + size > MAX_EVIDENCE_CHARS and used > 0:
+                    continue
+                kept[name].append(hits[position])
+                used += size
+        return kept
+
     def search_faceted(self, question):
         """Broad question: search sub-topics in every document, merge, de-duplicate.
         Returns {} when the question matches none of the known sub-topics."""
@@ -155,9 +195,17 @@ class DocumentRetriever:
 
     def retrieve(self, question, top_k=3):
         """Main entry point: {document_name: [results]}.
-        Broad/comparison questions -> sub-topic search; others -> expanded query."""
+        Broad/comparison questions -> sub-topic search; others -> expanded query.
+        Pages that only match by chance are dropped and the total evidence is
+        kept small enough for the language model."""
         if BROAD_QUESTION.search(question):
             results = self.search_faceted(question)
             if any(results.values()):
-                return results
-        return self.search_balanced(self.expand_query(question), top_k)
+                return self._fit_budget(results)
+
+        expanded = self.expand_query(question)
+        results = {
+            name: [hit for hit in hits if self._covers(expanded, hit["text"])]
+            for name, hits in self.search_balanced(expanded, top_k).items()
+        }
+        return self._fit_budget(results)

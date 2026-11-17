@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from document_loader import extract_text_from_pdf
 from retrieval import DocumentRetriever
 from chatbot import generate_answer
+from evidence_table import EvidenceTable, is_comparison_question
 
 
 st.set_page_config(
@@ -32,7 +33,29 @@ def load_advisor():
 
     pages = handbook + policies
 
-    return DocumentRetriever(pages)
+    retriever = DocumentRetriever(pages)
+    return retriever, EvidenceTable(retriever.pages)
+
+
+def show_evidence_table(table):
+    """Quotes copied word for word from the PDFs, with their real pages."""
+    st.subheader("Evidence at a glance")
+    st.caption(
+        "Sentences copied word for word from the documents, found without "
+        "the AI model. Page numbers are exact."
+    )
+    for row in table.rows:
+        st.markdown(f"**{row['topic']}**")
+        columns = st.columns(len(table.documents))
+        for column, name in zip(columns, table.documents):
+            cell = row["cells"].get(name)
+            with column:
+                st.markdown(f"*{name}*")
+                if cell:
+                    st.write(f"\u201c{cell['text']}\u201d")
+                    st.caption(f"Page {cell['page']}")
+                else:
+                    st.caption("Nothing found in this document.")
 
 
 st.title("🎓 Constructing Academic Pathways")
@@ -50,7 +73,7 @@ st.caption(
 st.divider()
 
 try:
-    retriever = load_advisor()
+    retriever, evidence_table = load_advisor()
     st.success("University documents loaded successfully.")
 
     question = st.text_area(
@@ -70,6 +93,9 @@ try:
                 ]
 
             if passages:
+                if is_comparison_question(question):
+                    show_evidence_table(evidence_table)
+
                 with st.spinner("Generating evidence-based answer..."):
                     started = time.time()
                     answer = generate_answer(
