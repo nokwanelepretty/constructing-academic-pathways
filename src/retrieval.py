@@ -1,6 +1,7 @@
 import re
 
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import (
+    ENGLISH_STOP_WORDS, TfidfVectorizer)
 from sklearn.metrics.pairwise import cosine_similarity
 
 
@@ -70,6 +71,17 @@ IGNORED_WORDS = set(
 )
 
 
+# 4. Warning for topics the documents never mention (new, Task 11).
+#    Words that carry no topic, so they must never trigger the warning.
+GENERIC_WORDS = set(
+    "happens happen quickly long much many take takes need needs know tell "
+    "exactly please explain student students university does what when "
+    "where which would could should about there their they them also still "
+    "more most only some such than then very work works allowed allow often "
+    "really usually normally ever".split()
+)
+
+
 class DocumentRetriever:
 
     def __init__(self, pages):
@@ -98,6 +110,34 @@ class DocumentRetriever:
             matrix = vectorizer.fit_transform([p["text"] for p in doc_pages])
             self.document_indexes[name] = {
                 "pages": doc_pages, "vectorizer": vectorizer, "matrix": matrix}
+
+    @staticmethod
+    def _stem(word):
+        return word[:5]
+
+    def unmatched_terms(self, question):
+        """Topic words in the question that appear in NEITHER document.
+
+        Used only as a warning: the answer is still shown, but the student is
+        told that the documents may not cover the topic. (A hard score cutoff
+        did not work: scores of answerable and unanswerable questions overlap.)
+        """
+        if not hasattr(self, "_vocabulary"):
+            self._vocabulary = {
+                self._stem(w)
+                for p in self.pages
+                for w in re.findall(r"[a-z]{3,}", p["text"].lower())
+            }
+        missing = []
+        for word in re.findall(r"[a-z]{4,}", question.lower()):
+            if word in ENGLISH_STOP_WORDS or word in GENERIC_WORDS:
+                continue
+            singular = word[:-1] if word.endswith("s") else word
+            if (self._stem(word) not in self._vocabulary
+                    and self._stem(singular) not in self._vocabulary
+                    and word not in missing):
+                missing.append(word)
+        return missing
 
     @staticmethod
     def _new_vectorizer():

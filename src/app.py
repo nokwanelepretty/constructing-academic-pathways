@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from document_loader import extract_text_from_pdf
 from retrieval import DocumentRetriever
-from chatbot import generate_answer
+from chatbot import generate_answer, check_citations
 from evidence_table import EvidenceTable, is_comparison_question
 
 
@@ -92,7 +92,18 @@ try:
                     hit for hits in grouped.values() for hit in hits
                 ]
 
+            unmatched = retriever.unmatched_terms(question)
+
             if passages:
+                if unmatched:
+                    st.warning(
+                        "Check carefully: the documents never mention "
+                        + ", ".join(f"\u201c{w}\u201d" for w in unmatched)
+                        + ". The answer below may not be covered by the "
+                        "documents. Please confirm with the appropriate "
+                        "university office."
+                    )
+
                 if is_comparison_question(question):
                     show_evidence_table(evidence_table)
 
@@ -106,6 +117,24 @@ try:
 
                 st.subheader("Academic Advising Response")
                 st.write(answer)
+
+                problems, checked = check_citations(answer, passages)
+                if problems:
+                    st.warning(
+                        "Citation check: some references could not be "
+                        "verified.\n\n" + "\n\n".join(f"- {p}" for p in problems)
+                    )
+                elif checked:
+                    st.caption(
+                        f"Citation check: all {checked} page numbers and "
+                        "quotations were found in the supplied pages."
+                    )
+                else:
+                    st.caption(
+                        "Citation check: the answer cites no page numbers "
+                        "or quotations to verify."
+                    )
+
                 st.caption(
                     f"Answer generated in {elapsed:.0f} seconds "
                     f"from {len(passages)} document pages."
