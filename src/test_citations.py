@@ -22,6 +22,7 @@ CASES = [
     ("It lasts 90 minutes (Handbook, page 45).", 1),
     ("The rule says \u201cstudents may retake every exam three times\u201d (page 20).", 1),
     ("Exams last \u201cbetween 60 and 180 minutes\u201d, see pages 11 and 20.", 0),
+    ("It says \u201cThe written exam lasts 120 minutes,\u201d (page 20).", 0),
     ("No page numbers and no quotations here.", 0),
 ]
 

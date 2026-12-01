@@ -280,11 +280,14 @@ def check_citations(answer, retrieved_passages):
     for match in QUOTE.finditer(answer):
         quote = match.group(1) or match.group(2)
         for piece in re.split(r"\.\.\.|\u2026|\[[^\]]*\]", quote):
-            if len(piece.strip()) < MIN_QUOTE_CHARS:
+            # Ignore punctuation at the ends: a quote that stops at a comma
+            # where the PDF has a full stop is still a correct quote.
+            piece = piece.strip(" \t\n.,;:!?'\"\u2018\u2019\u201c\u201d")
+            if len(piece) < MIN_QUOTE_CHARS:
                 continue
             checked += 1
             if _squash(piece) not in "".join(page_texts):
                 problems.append(
                     "This quotation was not found word for word in the "
-                    f"pages: \u201c{piece.strip()}\u201d")
+                    f"pages: \u201c{piece}\u201d")
     return problems, checked
